@@ -1239,6 +1239,30 @@ class MainWindow(ctk.CTk):
         self.lbl_active_mapping = ctk.CTkLabel(c_config, text="Click 'Query Center Button' to check connected device...", font=ctk.CTkFont(family="Consolas", size=11), text_color="#38BDF8", justify="left")
         self.lbl_active_mapping.pack(anchor="w", padx=18, pady=(0, 16))
 
+        # ==========================================
+        # CARD 3: FLASHABLE MAGISK MODULE (WITH ON-DEVICE GUI)
+        # ==========================================
+        c_mod = ctk.CTkFrame(page, corner_radius=12, fg_color=self.COLOR_CARD, border_width=1, border_color=self.COLOR_CARD_BORDER)
+        c_mod.pack(fill="x", pady=6)
+
+        ctk.CTkLabel(c_mod, text="📦 Flashable Magisk Module (With On-Device E-Ink GUI)", font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"), text_color=self.COLOR_CYAN).pack(anchor="w", padx=18, pady=(16, 6))
+
+        ctk.CTkLabel(
+            c_mod,
+            text="Generates a standalone Magisk & TWRP flashable ZIP ('c69hd-button-remapper.zip') with your chosen\n"
+                 "mappings baked in, PLUS an on-device WebUI GUI (tap 'Action' in Magisk Manager to remap live without a PC).",
+            font=ctk.CTkFont(family="Segoe UI", size=11),
+            text_color=self.COLOR_TEXT_MUTED,
+            justify="left"
+        ).pack(anchor="w", padx=18, pady=(0, 12))
+
+        mod_btn_box = ctk.CTkFrame(c_mod, fg_color="transparent")
+        mod_btn_box.pack(anchor="w", padx=18, pady=(0, 16))
+
+        ctk.CTkButton(mod_btn_box, text="⚡ 1-Click: Build & Flash Magisk Module", height=38, corner_radius=8, fg_color=self.COLOR_GREEN, hover_color="#059669", font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"), command=self._action_build_and_flash_button_module).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(mod_btn_box, text="💾 Export Flashable Module (.zip)...", height=38, corner_radius=8, fg_color=self.COLOR_BLUE, hover_color="#2563EB", command=self._action_export_button_module_zip).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(mod_btn_box, text="📱 Open On-Device Module GUI", height=38, corner_radius=8, fg_color="#283042", hover_color="#3B4660", command=self._action_launch_button_module_webui).pack(side="left")
+
         return page
 
     def _create_page_media(self):
@@ -2645,7 +2669,78 @@ class MainWindow(ctk.CTk):
         def _run():
             self.ops.reset_button_mapping()
             self._action_read_button_remap()
-            messagebox.showinfo("Reset", "Button reset to factory defaults.")
+            self.dispatch(lambda: messagebox.showinfo("Reset", "Button reset to factory defaults."))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _get_selected_button_module_params(self):
+        top_key = self.opt_side_top.get().split()[0]
+        bot_key = self.opt_side_bottom.get().split()[0]
+
+        top_long_val = self.opt_side_top_long.get()
+        bot_long_val = self.opt_side_bottom_long.get()
+        top_long = next((k for k in SIDE_BUTTON_LONG_ACTIONS if f"[{k}]" in top_long_val), "none")
+        bot_long = next((k for k in SIDE_BUTTON_LONG_ACTIONS if f"[{k}]" in bot_long_val), "none")
+
+        center_long_val = self.opt_long_press.get()
+        center_short_val = self.opt_short_press.get()
+        center_long = next((k for k in BUTTON_ACTIONS if k and f"[{k}]" in center_long_val), "toggleFrontLight")
+        center_short = next((k for k in BUTTON_ACTIONS if k and f"[{k}]" in center_short_val), "")
+
+        return {
+            "top_key": top_key,
+            "bottom_key": bot_key,
+            "top_long": top_long,
+            "bottom_long": bot_long,
+            "center_short": center_short,
+            "center_long": center_long,
+        }
+
+    def _action_export_button_module_zip(self):
+        dest_path = filedialog.asksaveasfilename(
+            title="Save Flashable Magisk Button Remapper Module",
+            defaultextension=".zip",
+            initialfile="c69hd-button-remapper.zip",
+            filetypes=[("Magisk Flashable ZIP", "*.zip")]
+        )
+        if not dest_path:
+            return
+        params = self._get_selected_button_module_params()
+        try:
+            from core.magisk_button_module import build_button_remapper_module_zip
+            out_zip = build_button_remapper_module_zip(dest_path, **params)
+            self.append_log(f"Exported Magisk Button Remapper module: {out_zip}")
+            messagebox.showinfo(
+                "Magisk Module Exported",
+                f"Flashable Magisk module created:\n{out_zip}\n\n"
+                f"• Preconfigured: Top={params['top_key']}, Bottom={params['bottom_key']}\n"
+                f"• Includes On-Device E-Ink WebUI GUI (tap 'Action' in Magisk Manager after flashing)."
+            )
+        except Exception as e:
+            messagebox.showerror("Export Failed", str(e))
+
+    def _action_build_and_flash_button_module(self):
+        params = self._get_selected_button_module_params()
+        def _run():
+            try:
+                from core.magisk_button_module import build_button_remapper_module_zip
+                tmp_zip = os.path.join(os.getcwd(), "backups", "c69hd-button-remapper.zip")
+                build_button_remapper_module_zip(tmp_zip, **params)
+                ok, msg = self.ops.install_button_remapper_module(tmp_zip)
+                if ok:
+                    self.dispatch(lambda: messagebox.showinfo("Magisk Module Installed", msg))
+                else:
+                    self.dispatch(lambda: messagebox.showerror("Module Install Error", msg))
+            except Exception as e:
+                self.dispatch(lambda err=str(e): messagebox.showerror("Module Build Error", err))
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _action_launch_button_module_webui(self):
+        def _run():
+            ok, msg = self.ops.launch_button_remapper_webui()
+            if ok:
+                self.dispatch(lambda: messagebox.showinfo("On-Device GUI Launched", msg))
+            else:
+                self.dispatch(lambda: messagebox.showwarning("On-Device GUI", msg))
         threading.Thread(target=_run, daemon=True).start()
 
     # =========================================================================

@@ -793,6 +793,51 @@ class DeviceOps:
         self.adb.log("Reset side buttons to factory defaults.")
         return True, "Side buttons reset to factory defaults (PAGE_UP / PAGE_DOWN)."
 
+    def install_button_remapper_module(self, zip_path):
+        """
+        Installs the flashable Magisk button remapper module ZIP (with on-device WebUI GUI)
+        via `magisk --install-module` (ADB root) or `twrp install` (TWRP recovery).
+        """
+        if not os.path.exists(zip_path):
+            return False, f"Module zip not found: {zip_path}"
+
+        mode, _, _ = self.adb.get_device_mode()
+        remote_zip = "/tmp/c69hd-button-remapper.zip" if mode == "recovery" else "/data/local/tmp/c69hd-button-remapper.zip"
+
+        self.adb.log(f"Pushing {zip_path} -> {remote_zip}...")
+        ok_push, _, err_push = self.adb.run_adb("push", zip_path, remote_zip, timeout=60)
+        if not ok_push:
+            return False, f"Failed to push module ZIP: {err_push}"
+
+        if mode == "recovery":
+            self.adb.log("Installing module in TWRP recovery...")
+            ok_inst, out_inst, err_inst = self.adb.run_shell(f"twrp install {remote_zip}", timeout=90)
+            self.adb.run_shell(f"rm -f {remote_zip}")
+            combined = f"{out_inst}\n{err_inst}".lower()
+            if ok_inst and "error" not in combined and "failed" not in combined:
+                return True, "Button Remapper Magisk module installed via TWRP! Reboot to use the on-device GUI."
+            return False, f"TWRP install output:\n{out_inst or err_inst}"
+
+        self.adb.log("Executing magisk --install-module on device...")
+        ok_inst, out_inst, err_inst = self.adb.run_shell(f"su -c 'magisk --install-module {remote_zip}'", timeout=60)
+        self.adb.run_shell(f"rm -f {remote_zip}")
+        combined = f"{out_inst}\n{err_inst}".lower()
+        if ok_inst and ("done" in combined or "success" in combined or "installed" in combined):
+            return True, (
+                "Button Remapper Magisk module installed!\n\n"
+                "Reboot your device, then tap 'Action' (▶) on the module in Magisk Manager "
+                "(or click 'Open On-Device Module GUI' here) to configure buttons directly on your e-reader."
+            )
+        return False, f"Magisk module install output:\n{out_inst or err_inst}"
+
+    def launch_button_remapper_webui(self):
+        """Triggers action.sh on the device to launch the on-device WebUI GUI in browser."""
+        self.adb.log("Launching on-device Button Remapper WebUI GUI...")
+        ok, out, err = self.adb.run_shell("su -c 'sh /data/adb/modules/c69hd-button-remapper/action.sh'")
+        if ok:
+            return True, "On-device Button Remapper GUI launched in your Onyx browser (http://127.0.0.1:8765)!"
+        return False, f"Could not launch on-device GUI (is the module installed & rebooted?):\n{out or err}"
+
     # ==========================================
     # PERSONALIZATION: SCREENSAVER & BOOT MEDIA
     # ==========================================

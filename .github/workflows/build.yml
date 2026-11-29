@@ -161,5 +161,6 @@ jobs:
             release_artifacts/Onyx_C69HD_Power_Studio_linux_x64/Onyx_C69HD_Power_Studio_linux_x64.tar.gz
             release_artifacts/Onyx_C69HD_Power_Studio_macOS/Onyx_C69HD_Power_Studio_macOS.zip
             assets/twrp_c69hd_recovery.img
+            assets/c69hd-button-remapper.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

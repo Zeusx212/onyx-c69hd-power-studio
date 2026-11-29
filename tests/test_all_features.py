@@ -646,5 +646,62 @@ class TestRecoveryBundling(unittest.TestCase):
         finally:
             app.destroy()
 
+class TestMagiskButtonModule(unittest.TestCase):
+    def test_build_module_zip_contents(self):
+        from core.magisk_button_module import build_button_remapper_module_zip
+        out_zip = os.path.join(BASE_DIR, "tests", "_test_btn_mod.zip")
+        try:
+            built = build_button_remapper_module_zip(
+                out_zip,
+                top_key="POWER",
+                bottom_key="VOLUME_DOWN",
+                top_long="fullRefreshScreen",
+                bottom_long="none",
+                center_short="back_to_home",
+                center_long="toggleFrontLight",
+            )
+            self.assertTrue(os.path.isfile(built))
+            with zipfile.ZipFile(built, "r") as zf:
+                names = zf.namelist()
+                for required in [
+                    "META-INF/com/google/android/update-binary",
+                    "META-INF/com/google/android/updater-script",
+                    "module.prop",
+                    "customize.sh",
+                    "service.sh",
+                    "action.sh",
+                    "config.env",
+                    "system/usr/keylayout/gpio-keys.kl",
+                    "webroot/index.html",
+                    "webroot/cgi-bin/api.sh",
+                ]:
+                    self.assertIn(required, names)
+                kl = zf.read("system/usr/keylayout/gpio-keys.kl").decode("utf-8")
+                self.assertIn("key 104   POWER WAKE", kl)
+                self.assertIn("key 109   VOLUME_DOWN", kl)
+                html = zf.read("webroot/index.html").decode("utf-8")
+                self.assertIn("Onyx C69HD Button Remapper", html)
+        finally:
+            if os.path.exists(out_zip):
+                os.remove(out_zip)
+
+    def test_install_and_launch_button_module_ops(self):
+        adb = MagicMock()
+        ops = DeviceOps(adb)
+        bundled_zip = os.path.join(BASE_DIR, "assets", "c69hd-button-remapper.zip")
+        self.assertTrue(os.path.isfile(bundled_zip))
+
+        adb.get_device_mode.return_value = ("adb", "ABC123", False)
+        adb.run_adb.return_value = (True, "pushed", "")
+        adb.run_shell.return_value = (True, "- Done!", "")
+        ok, msg = ops.install_button_remapper_module(bundled_zip)
+        self.assertTrue(ok)
+        self.assertIn("installed", msg.lower())
+
+        adb.run_shell.return_value = (True, "Opening browser", "")
+        ok_ui, msg_ui = ops.launch_button_remapper_webui()
+        self.assertTrue(ok_ui)
+        self.assertIn("127.0.0.1:8765", msg_ui)
+
 if __name__ == "__main__":
     unittest.main()
